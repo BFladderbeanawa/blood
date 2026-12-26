@@ -43,7 +43,9 @@ priv fn provide_param_bind_view(env: Env, mut s: State, r: Request, n: u32, pty:
             if !provide_is_immutable_view_place(s, r, place) {
                 fail reject(at, blood.Code.LayerCapturesBorrow, [blood.DiagArg.Word { text: "a `view` layer parameter containing `@interior_mut` cannot alias a local or `mut` parameter directly because `alias_local` holds no borrow across the `provide` body: pass a `view` parameter, pass the value by `move`, or share it through `Shared`" }])
             }
-            s.b.alias_local(blood.Ordinal.of(id.to_u64()), place)
+            // A lifted closure captures the alias as-is, so it must name the cell, not its view.
+            let cell = v_deref_to(env, mut s, place, pty)
+            s.b.alias_local(blood.Ordinal.of(id.to_u64()), cell)
             return id
         }
     }

@@ -211,6 +211,26 @@ pub fn entry() -> u64 {
     assert check_k2_run([("sync.blood", LCT_STD_SYNC)], src, "app.entry", 400000)? == 2532u64
 }
 
+test "a closure captures the layer's borrowed cell through a view parameter" {
+    let src = """
+namespace app
+priv shareable service Counter { fn increment() }
+priv layer Borrowed(count: std.sync.Atomic<u64>): Counter {
+    fn increment() { let _ = std.sync.Atomic.fetch_add(count, 1, .SeqCst) }
+}
+priv fn invoke(f: () -> ()) { f() }
+priv fn through(count: view std.sync.Atomic<u64>) {
+    provide { Borrowed(count) } { invoke({ => Counter.increment() }) }
+}
+pub fn entry() -> u64 {
+    let count = std.sync.new_atomic_u64(41)
+    through(count)
+    std.sync.Atomic.into_inner(move count)
+}
+"""
+    assert check_k2_run([("sync.blood", LCT_STD_SYNC)], src, "app.entry", 400000)? == 42
+}
+
 test "lexical capture: dual-callback sibling capture shares one stateful layer and preserves shadowing indices" {
     let src = """
 namespace app;
