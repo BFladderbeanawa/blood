@@ -33,6 +33,20 @@ priv fn provide_is_immutable_view_place(s: State, r: Request, place: blood.cfg.P
     true
 }
 
+/// A lifted closure captures the alias place directly, so peel accepted leading `view` wrappers
+/// until it names the lifted parameter type (for example `view (view T)` -> `T`).
+priv fn provide_lift_capture_place(env: Env, mut s: State, place: blood.cfg.PlaceId, want: blood.TyId) -> blood.cfg.PlaceId {
+    let cur = place
+    let cur_ty = s.b.g.place_view(cur).ty
+    for _ in 0..s.b.g.types.nodes.len() {
+        if v_same_ty(env, s, cur_ty, want) { break }
+        let .Some(elem) = v_view_elem(s, cur_ty) else { break }
+        cur = s.b.step(cur, blood.cfg.Step.Deref, elem)
+        cur_ty = elem
+    }
+    cur
+}
+
 /// A `view` parameter holding an inline `@interior_mut` cell aliases an immutable `view` place
 /// directly instead of emitting a non-taking `Op.Read`, which `blood.own` rejects as `NotCopyable`.
 priv fn provide_param_bind_view(env: Env, mut s: State, r: Request, n: u32, pty: blood.TyId, at: blood.Site) -> u32 fails { blood.Rejected, blood.Unsupported } {
@@ -43,8 +57,7 @@ priv fn provide_param_bind_view(env: Env, mut s: State, r: Request, n: u32, pty:
             if !provide_is_immutable_view_place(s, r, place) {
                 fail reject(at, blood.Code.LayerCapturesBorrow, [blood.DiagArg.Word { text: "a `view` layer parameter containing `@interior_mut` cannot alias a local or `mut` parameter directly because `alias_local` holds no borrow across the `provide` body: pass a `view` parameter, pass the value by `move`, or share it through `Shared`" }])
             }
-            // A lifted closure captures the alias as-is, so it must name the cell, not its view.
-            let cell = v_deref_to(env, mut s, place, pty)
+            let cell = provide_lift_capture_place(env, mut s, place, pty)
             s.b.alias_local(blood.Ordinal.of(id.to_u64()), cell)
             return id
         }

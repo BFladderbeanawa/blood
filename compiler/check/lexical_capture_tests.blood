@@ -211,7 +211,7 @@ pub fn entry() -> u64 {
     assert check_k2_run([("sync.blood", LCT_STD_SYNC)], src, "app.entry", 400000)? == 2532u64
 }
 
-test "a closure captures the layer's borrowed cell through a view parameter" {
+test "a closure captures the layer's borrowed cell through nested view parameters" {
     let src = """
 namespace app
 priv shareable service Counter { fn increment() }
@@ -219,12 +219,13 @@ priv layer Borrowed(count: std.sync.Atomic<u64>): Counter {
     fn increment() { let _ = std.sync.Atomic.fetch_add(count, 1, .SeqCst) }
 }
 priv fn invoke(f: () -> ()) { f() }
-priv fn through(count: view std.sync.Atomic<u64>) {
+priv fn through(count: view view std.sync.Atomic<u64>) {
     provide { Borrowed(count) } { invoke({ => Counter.increment() }) }
 }
 pub fn entry() -> u64 {
     let count = std.sync.new_atomic_u64(41)
-    through(count)
+    let borrowed: view std.sync.Atomic<u64> = count
+    through(borrowed)
     std.sync.Atomic.into_inner(move count)
 }
 """
